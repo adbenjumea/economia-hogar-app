@@ -520,6 +520,8 @@ td.cnm{text-align:left}
 .am-r span:last-child{font-variant-numeric:tabular-nums}
 .am-r.paid span:nth-child(2){color:var(--muted)}
 .am-r:last-child{padding-bottom:10px}
+.am-r[data-a]{cursor:pointer;border-radius:8px}.am-r[data-a]:hover{background:var(--line2)}
+.am-f{font-size:11px;color:var(--muted);background:var(--line2);border-radius:5px;padding:1px 5px;margin-left:2px;vertical-align:1px}
 @media(max-width:720px){
   .accrow{grid-template-columns:auto minmax(0,1fr) 72px 44px;grid-template-areas:"ic al l4 del" ". bk as as"}
   .accrow>.bk{grid-area:ic}.accrow>[data-acc=alias]{grid-area:al}.accrow>[data-acc=last4]{grid-area:l4}
@@ -725,6 +727,11 @@ function migrate(d){
     if(!Array.isArray(m.tx)) m.tx=[];
     if(m.income) m.income.forEach(i=>i.id=safeId(i.id));
     m.tx.forEach(t=>t.id=safeId(t.id));
+    if(m.bills!==undefined){   // facturas anunciadas {idPartida:{amount,day}}
+      if(!m.bills||typeof m.bills!=="object"||Array.isArray(m.bills)) delete m.bills;
+      else for(const [id,b] of Object.entries(m.bills)){ const a=+(b&&b.amount), dd=b&&b.day?Math.round(+b.day):null;
+        if(!UUID_RE.test(id)||!(a>0)) delete m.bills[id]; else m.bills[id]={amount:a,day:dd>=1&&dd<=31?dd:null}; }
+    }
   }
   d.incomeDefaults.forEach(i=>i.id=safeId(i.id));
   if(!Array.isArray(d.goals)) d.goals=[];
@@ -895,15 +902,22 @@ function setMesView(v){ try{ localStorage.setItem("eh-mesview",v); }catch(_){} r
 const mesToggle=v=>`<span class="seg" role="group" aria-label="Vista"><button class="${v==="simple"?"on":""}" data-a="mesview" data-v="simple">Sencilla</button><button class="${v==="detalle"?"on":""}" data-a="mesview" data-v="detalle">Detalle</button></span>`;
 function daysOf(k){ const [y,m]=k.split("-").map(Number); return new Date(y,m,0).getDate(); }
 const expectedOf=(m,c)=>c.annual?c.budget:budgetOf(m,c);   // lo que se espera cobrar este mes (anuales: el cobro entero)
+/* Facturas anunciadas: m.bills[idPartida]={amount,day} = importe y día de cobro que trae la factura de ESE mes.
+   Sustituyen a la estimación hasta que llega el cargo (lo cobrado sigue saliendo solo de Movimientos). No cambian el presupuesto. */
+const billOf=(m,c)=>(m.bills&&m.bills[c.id])||null;
+const dueAmt=(m,c)=>{ const b=billOf(m,c); return b?b.amount:expectedOf(m,c); };   // lo que se va a cobrar: la factura si la hay
+const dueDay=(m,c)=>{ const b=billOf(m,c); return (b&&b.day)||c.day||null; };
+const isEstimate=(m,c)=>!billOf(m,c)&&!c.fixed&&!c.annual&&!(spent(m,c)>0.004);   // variables sin factura ni cargo: importe aproximado
 function mesParts(k){
   const m=getM(k), due=c=>!c.annual||dueIn(c,k);
-  const byDay=(a,b)=>(a.day||99)-(b.day||99);
-  const fixed=S.cats.filter(c=>c.group!=="save"&&due(c)&&(c.fixed||c.annual)).sort(byDay);   // por cobrar: fijos y anuales que tocan este mes
-  const vars=S.cats.filter(c=>c.group!=="save"&&!c.fixed&&!c.annual);
+  const byDay=(a,b)=>(dueDay(m,a)||99)-(dueDay(m,b)||99);
+  // por cobrar: fijos y anuales que tocan este mes, y cualquier partida con factura anotada
+  const fixed=S.cats.filter(c=>c.group!=="save"&&((due(c)&&(c.fixed||c.annual))||billOf(m,c))).sort(byDay);
+  const vars=S.cats.filter(c=>c.group!=="save"&&!c.fixed&&!c.annual&&!billOf(m,c));
   const saves=S.cats.filter(c=>c.group==="save").sort(byDay);
-  const prov=S.cats.filter(c=>c.annual&&!dueIn(c,k)&&c.group!=="save");
+  const prov=S.cats.filter(c=>c.annual&&!dueIn(c,k)&&c.group!=="save"&&!billOf(m,c));
   const inc=sum(incomeOf(m).map(i=>i.amount||0));
-  const committed=sum(fixed.map(c=>Math.max(expectedOf(m,c),spent(m,c))))+sum(saves.map(c=>Math.max(budgetOf(m,c),spent(m,c))))
+  const committed=sum(fixed.map(c=>Math.max(dueAmt(m,c),spent(m,c))))+sum(saves.map(c=>Math.max(budgetOf(m,c),spent(m,c))))
     +sum(prov.map(c=>budgetOf(m,c)))+sum(vars.map(c=>spent(m,c)));
   return {m,fixed,vars,saves,prov,inc,left:inc-committed};
 }
@@ -927,11 +941,12 @@ function pageMesSimple(){
     <button class="hero-inc" data-a="mesgo" data-v="d-ingresos">Ingresos ${eur(P.inc)} ›</button></div>`;
   // 2) por cobrar
   const row=(c,done)=>{
-    const exp=expectedOf(m,c), sp=spent(m,c), diff=done?sp-exp:0, ntx=hasTx(m,c);
+    const exp=dueAmt(m,c), sp=spent(m,c), diff=done?sp-exp:0, ntx=hasTx(m,c), bill=billOf(m,c);
     const mon=c.annual?`<small>${monthLabel(k,true).replace(".","").slice(0,3)}</small>`:"";
+    const sub=[c.annual?(c.period==="quarter"?"Trimestral":"Anual"):"",bill?"📄 Factura":""].filter(Boolean).join(" · ");
     return `<div class="frow ${done?"done":""}">
-      <span class="dday">${c.day||"–"}${mon}</span>
-      <button class="fname" data-a="sedit" data-id="${c.id}">${esc(c.name)}${acctOf(c)?` ${bankIcon(acctOf(c),"sm")}`:""}${c.annual?`<small>${c.period==="quarter"?"Trimestral":"Anual"}</small>`:""}${done&&Math.abs(diff)>0.004?`<small class="${diff>0?"neg":"pos"}">${diff>0?"+":"−"}${eur(Math.abs(diff))} sobre lo previsto</small>`:""}</button>
+      <span class="dday">${dueDay(m,c)||"–"}${mon}</span>
+      <button class="fname" data-a="sedit" data-id="${c.id}">${esc(c.name)}${acctOf(c)?` ${bankIcon(acctOf(c),"sm")}`:""}${sub?`<small>${sub}</small>`:""}${done&&Math.abs(diff)>0.004?`<small class="${diff>0?"neg":"pos"}">${diff>0?"+":"−"}${eur(Math.abs(diff))} sobre lo previsto</small>`:""}</button>
       <button class="famt" data-a="sedit" data-id="${c.id}">${eur(done?sp:exp)}</button>
       <button class="chk ${done?"on":""}" data-a="smark" data-id="${c.id}" aria-label="${done?"Desmarcar":"Marcar como cobrado"}">${done?"✓":""}</button></div>`;
   };
@@ -939,13 +954,14 @@ function pageMesSimple(){
   let pendHtml="", hoyPuesto=!isCur;
   let sinDia=false;
   for(const c of pend){
-    if(!hoyPuesto&&c.day&&c.day>=now.getDate()){ pendHtml+=`<div class="hoy">Hoy, ${now.getDate()}</div>`; hoyPuesto=true; }
-    if(!c.day&&!sinDia){ if(!hoyPuesto){ pendHtml+=`<div class="hoy">Hoy, ${now.getDate()}</div>`; hoyPuesto=true; } pendHtml+=`<div class="hoy nodia">Sin día fijo</div>`; sinDia=true; }
+    const dd=dueDay(m,c);
+    if(!hoyPuesto&&dd&&dd>=now.getDate()){ pendHtml+=`<div class="hoy">Hoy, ${now.getDate()}</div>`; hoyPuesto=true; }
+    if(!dd&&!sinDia){ if(!hoyPuesto){ pendHtml+=`<div class="hoy">Hoy, ${now.getDate()}</div>`; hoyPuesto=true; } pendHtml+=`<div class="hoy nodia">Sin día fijo</div>`; sinDia=true; }
     pendHtml+=row(c,false);
   }
   if(!hoyPuesto&&pend.length) pendHtml+=`<div class="hoy">Hoy, ${now.getDate()}</div>`;
   const doneHtml=done.length?`<button class="fdone" data-a="sdone">${ui.showDone?"▾":"▸"} ${done.length} cobrado${done.length>1?"s":""} · ${eur(sum(done.map(c=>spent(m,c))))}</button>${ui.showDone?done.map(c=>row(c,true)).join(""):""}`:"";
-  const fixedCard=P.fixed.length?`<div class="card slist"><h3 class="shead">Por cobrar <span>${eur(sum(pend.map(c=>expectedOf(m,c))))}</span></h3>
+  const fixedCard=P.fixed.length?`<div class="card slist"><h3 class="shead">Por cobrar <span>${eur(sum(pend.map(c=>dueAmt(m,c))))}</span></h3>
     ${pendHtml||`<div class="sempty">Todo cobrado este mes ✓</div>`}${doneHtml}</div>`:"";
   // 3) sobres
   const env=P.vars.map(c=>({c,b:budgetOf(m,c),s:spent(m,c)})).filter(x=>x.b>0||x.s>0)
@@ -958,7 +974,7 @@ function pageMesSimple(){
       <span class="track"><span class="fill" style="width:${p}%;background:${col}"></span></span></button>`;
   }).join("");
   const varCard=env.length?`<div class="card slist"><h3 class="shead">Gastos del mes <span>${eur(vs,0)} de ${eur(vb,0)}</span></h3>${envHtml}
-    <div class="hint">Toca una partida para apuntar un gasto en ella.</div></div>`:"";
+    <div class="hint">Toca una partida para apuntar un gasto en ella. ¿Te ha llegado una factura (luz, agua…)? <button class="linkbtn" data-a="billnew">Anótala</button> y pasará a «Por cobrar» con su importe y su día.</div></div>`:"";
   // 4) ahorro
   const saveCard=P.saves.length?`<div class="card slist"><h3 class="shead">Ahorro <span>${eur(sum(P.saves.map(c=>spent(m,c))))} de ${eur(sum(P.saves.map(c=>budgetOf(m,c))))}</span></h3>
     ${P.saves.map(c=>row(c,paid(c))).join("")}</div>`:"";
@@ -989,8 +1005,8 @@ function smark(id){   // ✓ = se cobró lo previsto: se crea el movimiento (lo 
     toast(`${c.name}: quitado el cobro de ${eur(t.amount)}`,()=>{ ensureM(k).tx.push(t); save(); render(); });
     return;
   }
-  const dd=Math.min(c.day||new Date().getDate(),daysOf(k));
-  const t={id:uid(),date:`${k}-${String(dd).padStart(2,"0")}`,desc:c.name,cat:id,amount:expectedOf(m,c)};
+  const dd=Math.min(dueDay(m,c)||new Date().getDate(),daysOf(k));
+  const t={id:uid(),date:`${k}-${String(dd).padStart(2,"0")}`,desc:c.name,cat:id,amount:dueAmt(m,c)};
   m.tx.push(t); save(); render();
   toast(`${c.name} cobrada · ${eur(t.amount)}`,()=>{ const mm=ensureM(k); mm.tx=mm.tx.filter(x=>x!==t); save(); render(); });
 }
@@ -1031,9 +1047,40 @@ function sheetAdd(preset,amount){
     d.querySelector("#sa-amt").focus();
   });
 }
+function sheetBill(id){   // anotar la factura de este mes de una partida: importe y día de cobro (sin id: se elige la partida)
+  const k=ui.month, m0=getM(k), mon=monthLabel(k).split(" ")[0];
+  const c0=id?S.cats.find(x=>x.id===id):null, b0=c0?billOf(m0,c0):null;
+  const secs=[...S.families.map(f=>[f.name,S.cats.filter(c=>c.family===f.id&&c.group!=="save")]),["Sin categoría",S.cats.filter(c=>!c.family&&c.group!=="save")]].filter(s=>s[1].length);
+  sheet(`<h3>📄 Factura de ${mon}</h3>
+    ${c0?`<div class="se-sum"><span>${esc(c0.name)}</span><span class="muted">Previsto ${eur(expectedOf(m0,c0))}</span></div>`
+      :`<select class="sm" id="sb-cat" aria-label="Partida"><option value="">Elige la partida…</option>${secs.map(([n,l])=>`<optgroup label="${esc(n)}">${l.map(c=>`<option value="${c.id}">${esc(c.name)}${billOf(m0,c)?" · ya tiene factura":""}</option>`).join("")}</optgroup>`).join("")}</select>`}
+    <input class="num bigamt" id="sb-amt" inputmode="decimal" placeholder="0,00 €" aria-label="Importe de la factura" autocomplete="off" value="${b0?showNum(b0.amount):""}" style="margin-top:10px">
+    <label class="f" style="margin-top:10px">Día de cobro<input class="txt" id="sb-day" inputmode="numeric" maxlength="2" autocomplete="off" value="${b0&&b0.day?b0.day:""}" placeholder="${c0&&c0.day?c0.day:"1–31"}"></label>
+    <div class="hint">Hasta que llegue el cargo se usará este importe en «Pasar a cada cuenta», el calendario y «Por cobrar». Solo vale para ${mon} y no cambia el presupuesto.</div>
+    <div class="toolbar" style="margin:14px 0 0"><button class="btn primary" data-k="ok">Guardar</button>${b0?`<button class="btn danger" data-k="del">Quitar factura</button>`:""}<button class="btn" data-k="no">Cancelar</button></div>`,d=>{
+    const sel=d.querySelector("#sb-cat"), amt=d.querySelector("#sb-amt"), day=d.querySelector("#sb-day");
+    if(sel) sel.addEventListener("change",()=>{ const c=S.cats.find(x=>x.id===sel.value), b=c?billOf(getM(k),c):null;
+      amt.value=b?showNum(b.amount):""; day.value=b&&b.day?b.day:""; day.placeholder=c&&c.day?c.day:"1–31"; });
+    d.addEventListener("click",e=>{
+      const b=e.target.closest("[data-k]"); if(!b) return; const a=b.dataset.k;
+      if(a==="no"){ d.close(); return; }
+      const c=c0||S.cats.find(x=>x.id===(sel&&sel.value)); if(!c){ alert("Elige la partida."); return; }
+      const mm=ensureM(k), prev=mm.bills&&mm.bills[c.id]?{...mm.bills[c.id]}:null;
+      const undo=()=>{ const m2=ensureM(k); m2.bills=m2.bills||{}; if(prev) m2.bills[c.id]=prev; else delete m2.bills[c.id]; save(); render(); };
+      if(a==="del"){ if(mm.bills) delete mm.bills[c.id]; save(); d.close(); render(); toast(`Quitada la factura de ${c.name}`,undo); return; }
+      const v=Math.round(parseNum(amt.value)*100)/100, dv=day.value.trim(), dn=dv?Math.round(+dv):null;
+      if(!(v>0)){ alert("Escribe el importe de la factura."); amt.focus(); return; }
+      if(dv&&!(dn>=1&&dn<=31)){ alert("El día de cobro tiene que ser un número del 1 al 31."); day.focus(); return; }
+      mm.bills=mm.bills||{}; mm.bills[c.id]={amount:v,day:dn?Math.min(dn,daysOf(k)):null};
+      save(); d.close(); render();
+      const dd=dueDay(getM(k),c); toast(`Factura de ${c.name}: ${eur(v)}${dd?` el día ${dd}`:""}`,undo);
+    });
+    (c0?amt:sel).focus();
+  });
+}
 function sheetEdit(id){   // hoja de una partida: sus movimientos del mes (para añadir o quitar) y su previsto
   const c=S.cats.find(c=>c.id===id); if(!c) return;
-  const k=ui.month, m=getM(k), exp=expectedOf(m,c);
+  const k=ui.month, m=getM(k), exp=dueAmt(m,c), bill=billOf(m,c);
   const list=(m.tx||[]).filter(t=>t.cat===id).sort((a,b)=>a.date.localeCompare(b.date));
   const sp=sum(list.map(t=>t.amount||0));
   const verb=c.group==="save"?"Apartado":c.fixed||c.annual?"Cobrado":"Gastado";
@@ -1041,14 +1088,15 @@ function sheetEdit(id){   // hoja de una partida: sus movimientos del mes (para 
     <div class="se-sum"><span>${verb} este mes</span><b>${eur(sp)}</b></div>
     <div class="se-list">${list.length?list.map(t=>`<div class="se-tx"><span class="muted">${t.date.slice(8)}/${t.date.slice(5,7)}</span><span class="se-d">${esc(t.desc||"—")}</span><b>${eur(t.amount||0)}</b><button class="btn icon danger sm" data-k="del" data-t="${t.id}" aria-label="Quitar movimiento">✕</button></div>`).join("")
       :`<div class="muted" style="padding:8px 0">Sin movimientos este mes.</div>`}</div>
-    <div class="toolbar" style="margin:10px 0 0"><button class="btn primary" data-k="add">＋ Añadir movimiento</button></div>
+    <div class="toolbar" style="margin:10px 0 0"><button class="btn primary" data-k="add">＋ Añadir movimiento</button>${c.group!=="save"?`<button class="btn" data-k="bill">📄 ${bill?`Factura ${eur(bill.amount)}`:"Anotar factura"}</button>`:""}</div>
     ${c.annual?`<div class="hint" style="margin-top:14px">${c.period==="quarter"?"Trimestral":"Anual"}: ${eur(c.budget)} por cobro (se cambia en Ajustes).</div>`
       :`<label class="f" style="margin-top:16px">Previsto este mes<input class="num" id="se-bud" inputmode="decimal" value="${showNum(budgetOf(m,c))}" placeholder="0,00 €"></label>`}
     <div class="toolbar" style="margin:14px 0 0">${c.annual?"":`<button class="btn" data-k="ok">Guardar previsto</button>`}<button class="btn" data-k="no">Cerrar</button></div>`,d=>{
     d.addEventListener("click",e=>{
       const b=e.target.closest("[data-k]"); if(!b) return; const a=b.dataset.k;
       if(a==="no"){ d.close(); return; }
-      if(a==="add"){ d.close(); sheetAdd(id,c.fixed||c.annual||c.group==="save"?Math.max(0,exp-sp):0); return; }
+      if(a==="add"){ d.close(); sheetAdd(id,c.fixed||c.annual||c.group==="save"||bill?Math.max(0,exp-sp):0); return; }
+      if(a==="bill"){ d.close(); sheetBill(id); return; }
       if(a==="del"){
         const mm=ensureM(k), t=mm.tx.find(x=>x.id===b.dataset.t); if(!t) return;
         mm.tx=mm.tx.filter(x=>x!==t); save(); d.close(); render();
@@ -1189,18 +1237,23 @@ function sheetAssign(id){   // marcar de una vez qué partidas se cobran en una 
 function acctMonthHtml(k){   // «Pasar a cada cuenta»: recibos previstos este mes en cada cuenta
   if(!S.accounts.length) return "";
   const m=getM(k), mon=monthLabel(k).split(" ")[0];
-  const exp=c=>c.annual?(dueIn(c,k)?c.budget:0):budgetOf(m,c);   // anuales/trimestrales: el cobro entero, solo el mes en que toca
+  // la factura si está anotada; si no, lo previsto (anuales/trimestrales: el cobro entero, solo el mes en que toca); lo ya cobrado, por lo que se cobró
+  const exp=c=>billOf(m,c)?billOf(m,c).amount:c.annual?(dueIn(c,k)?c.budget:0):budgetOf(m,c);
   const by=S.accounts.map(a=>{
-    const items=S.cats.filter(c=>c.account===a.id).map(c=>({c,v:exp(c),paid:spent(m,c)>0})).filter(x=>x.v>0).sort((x,y)=>(x.c.day||99)-(y.c.day||99));
-    return {a,items,tot:sum(items.map(x=>x.v)),pend:sum(items.filter(x=>!x.paid).map(x=>x.v))};
+    const items=S.cats.filter(c=>c.account===a.id).map(c=>{ const sp=spent(m,c), paid=sp>0.004;
+      return {c,paid,v:paid?sp:exp(c),day:dueDay(m,c),bill:!!billOf(m,c),est:isEstimate(m,c)}; }).filter(x=>x.v>0).sort((x,y)=>(x.day||99)-(y.day||99));
+    return {a,items,tot:sum(items.map(x=>x.v)),pend:sum(items.filter(x=>!x.paid).map(x=>x.v)),est:sum(items.filter(x=>x.est).map(x=>x.v))};
   }).filter(x=>x.items.length);
+  const anyEst=by.some(x=>x.est>0);
   const sinCuenta=S.cats.filter(c=>!c.account&&c.group!=="save"&&c.fixed&&exp(c)>0).length;
   const fix=sinCuenta?`<div class="hint">${sinCuenta} gasto${sinCuenta>1?"s":""} fijo${sinCuenta>1?"s":""} sin cuenta de cobro. <button class="linkbtn" data-a="goto-cuentas">Asignar</button></div>`:"";
   if(!by.length) return `<div class="card slist"><h3 class="shead">Pasar a cada cuenta</h3><div class="hint">Asigna su cuenta de cobro a las partidas domiciliadas y aquí verás cuánto pasar a cada cuenta. <button class="linkbtn" data-a="goto-cuentas">Ir a Cuentas de cobro</button></div></div>`;
-  return `<div class="card slist acctm"><h3 class="shead">Pasar a cada cuenta · ${mon} <span>${eur(sum(by.map(x=>x.tot)))}</span></h3>
-    ${by.map(({a,items,tot,pend})=>`<details><summary>${bankIcon(a)}<span class="am-n">${esc(acctName(a))}${a.last4?` <small>••${esc(a.last4)}</small>`:""}</span><b>${eur(tot)}</b></summary>
-      ${pend<tot-0.004?`<div class="am-p">Ya cobrado ${eur(tot-pend)} · quedan ${eur(pend)}</div>`:""}
-      ${items.map(x=>`<div class="am-r ${x.paid?"paid":""}"><span>${x.c.day?`Día ${x.c.day}`:"—"}</span><span>${esc(x.c.name)}</span><span>${x.paid?"✓ ":""}${eur(x.v)}</span></div>`).join("")}</details>`).join("")}
+  return `<div class="card slist acctm"><h3 class="shead">Pasar a cada cuenta · ${mon} <span>${anyEst?"≈ ":""}${eur(sum(by.map(x=>x.tot)))}</span></h3>
+    ${by.map(({a,items,tot,pend,est})=>{ const info=[pend<tot-0.004?`Ya cobrado ${eur(tot-pend)} · quedan ${eur(pend)}`:"",est>0?`≈ ${eur(est)} estimado`:""].filter(Boolean).join(" · ");
+      return `<details><summary>${bankIcon(a)}<span class="am-n">${esc(acctName(a))}${a.last4?` <small>••${esc(a.last4)}</small>`:""}</span><b>${est>0?"≈ ":""}${eur(tot)}</b></summary>
+      ${info?`<div class="am-p">${info}</div>`:""}
+      ${items.map(x=>`<div class="am-r ${x.paid?"paid":""}" data-a="bill" data-id="${x.c.id}" role="button" tabindex="0" aria-label="Factura de ${esc(x.c.name)}"><span>${x.day?`Día ${x.day}`:"—"}</span><span>${esc(x.c.name)}${x.bill&&!x.paid?` <small class="am-f">factura</small>`:""}</span><span>${x.paid?"✓ ":x.est?"≈ ":""}${eur(x.v)}</span></div>`).join("")}</details>`; }).join("")}
+    ${anyEst?`<div class="hint">Los importes con ≈ son estimados. Cuando te llegue la factura, <button class="linkbtn" data-a="billnew">anótala</button> (o toca la partida) y se usará su importe y su día.</div>`:""}
     ${fix}</div>`;
 }
 document.addEventListener("input",e=>{   // editar alias, 4 últimos dígitos o banco de una cuenta (sin redibujar, para no perder el cursor)
@@ -1215,30 +1268,31 @@ document.addEventListener("input",e=>{   // editar alias, 4 últimos dígitos o 
 
 function calendarHtml(k){
   const m=getM(k), now=new Date(), cur=k===curMonth();
-  const items=sortByDay(S.cats.filter(c=>c.group!=="save"&&c.day&&(!c.annual||dueIn(c,k))));
+  const items=S.cats.filter(c=>c.group!=="save"&&dueDay(m,c)&&(billOf(m,c)||!c.annual||dueIn(c,k)))
+    .map((c,i)=>[c,i]).sort((a,b)=>dueDay(m,a[0])-dueDay(m,b[0])||a[1]-b[1]).map(x=>x[0]);   // por día (el de la factura si la hay)
   if(!items.length) return "";
-  const amt=c=>c.annual?c.budget:budgetOf(m,c);
+  const amt=c=>dueAmt(m,c);
   return `<div class="card"><h2>Calendario de cobros <span class="muted">· ${eur(sum(items.map(amt)))} previstos</span></h2>
     <table class="mx"><tbody>${items.map(c=>{
-      const done=spent(m,c)>0, late=cur&&!done&&c.day<now.getDate();
+      const done=spent(m,c)>0, day=dueDay(m,c), late=cur&&!done&&day<now.getDate(), tag=billOf(m,c)?"factura":c.annual?(c.period==="quarter"?"trimestral":"anual"):"";
       // en el móvil el estado es un puntito (rojo = sin registrar, verde = registrado, gris = pendiente) y al tocar la fila sale el detalle
       const st=done?["pos","✓ registrado"]:late?["neg","sin registrar"]:["muted","pendiente"];
-      return `<tr class="calrow" data-a="calinfo" data-id="${c.id}"><td class="cday"><b>Día ${c.day}</b></td><td class="cnm"><div class="cname"><span class="cn-t">${esc(c.name)}</span>${c.annual?`<span class="tag">${c.period==="quarter"?"trimestral":"anual"}</span>`:""}${acctBadge(c)}</div></td>
+      return `<tr class="calrow" data-a="calinfo" data-id="${c.id}"><td class="cday"><b>Día ${day}</b></td><td class="cnm"><div class="cname"><span class="cn-t">${esc(c.name)}</span>${tag?`<span class="tag">${tag}</span>`:""}${acctBadge(c)}</div></td>
       <td>${eur(amt(c))}</td><td class="cst"><span class="${st[0]} cst-txt">${st[1]}</span><i class="cdot ${st[0]}" role="img" aria-label="${st[1]}"></i></td></tr>`; }).join("")}</tbody></table>
     <div class="hint">Solo aparecen los gastos con día de cobro indicado en Ajustes. Los trimestrales y anuales, únicamente en el mes en que se cobran.<span class="onlym"> Toca una fila para ver su detalle.</span></div></div>`;
 }
 function calInfo(id){   // popup con el detalle de un cobro del calendario (solo en el móvil)
   const c=S.cats.find(c=>c.id===id); if(!c) return;
   const k=ui.month, m=getM(k), cur=k===curMonth(), now=new Date();
-  const sp=spent(m,c), exp=c.annual?c.budget:budgetOf(m,c), done=sp>0, late=cur&&!done&&c.day<now.getDate();
-  const msg=done?`<b class="pos">✓ Registrado</b> · ${eur(sp)}`:late?`<b class="neg">Sin registrar</b> · tenía que cobrarse el día ${c.day}`:`<b>Pendiente</b> · se cobra el día ${c.day}`;
+  const sp=spent(m,c), exp=dueAmt(m,c), bill=billOf(m,c), day=dueDay(m,c), done=sp>0, late=cur&&!done&&day<now.getDate();
+  const msg=done?`<b class="pos">✓ Registrado</b> · ${eur(sp)}`:late?`<b class="neg">Sin registrar</b> · tenía que cobrarse el día ${day}`:`<b>Pendiente</b> · se cobra el día ${day}`;
   sheet(`<h3>${esc(c.name)}</h3>
-    <div class="se-sum"><span>Día ${c.day}${c.annual?` · ${c.period==="quarter"?"trimestral":"anual"}`:""}</span><b>${eur(exp)}</b></div>
+    <div class="se-sum"><span>Día ${day}${bill?" · según factura":c.annual?` · ${c.period==="quarter"?"trimestral":"anual"}`:""}</span><b>${eur(exp)}</b></div>
     ${acctOf(c)?`<div class="se-acc">${bankIcon(acctOf(c))}<span>Se carga en <b>${esc(acctLabel(acctOf(c)))}</b></span></div>`:""}
     <p style="margin:6px 0 14px">${msg}</p>
-    <div class="toolbar" style="margin:0">${done?"":`<button class="btn primary" data-k="add">＋ Apuntar cobro</button>`}<button class="btn" data-k="no">Cerrar</button></div>`,d=>{
+    <div class="toolbar" style="margin:0">${done?"":`<button class="btn primary" data-k="add">＋ Apuntar cobro</button><button class="btn" data-k="bill">📄 ${bill?"Cambiar factura":"Anotar factura"}</button>`}<button class="btn" data-k="no">Cerrar</button></div>`,d=>{
     d.addEventListener("click",e=>{ const b=e.target.closest("[data-k]"); if(!b) return;
-      d.close(); if(b.dataset.k==="add") sheetAdd(id,exp); });
+      d.close(); if(b.dataset.k==="add") sheetAdd(id,exp); else if(b.dataset.k==="bill") sheetBill(id); });
   });
 }
 function updateSummary(){
@@ -2139,6 +2193,8 @@ document.addEventListener("click",e=>{
   else if(a==="txedit") sheetTx(id);
   else if(a==="calinfo"){ if(matchMedia("(max-width:720px)").matches) calInfo(id); }
   else if(a==="sedit") sheetEdit(id);
+  else if(a==="bill") sheetBill(id);
+  else if(a==="billnew") sheetBill(null);
   else if(a==="sadd") sheetAdd(id);
   else if(a==="sdone"){ ui.showDone=!ui.showDone; render(); }
   else if(a==="sprov"){ ui.showProv=!ui.showProv; render(); }
@@ -2604,7 +2660,7 @@ let lastTap=0; document.addEventListener("touchend",e=>{ const n=Date.now(); if(
 /* Actualización automática: la web publicada incluye version.json. Al volver a la app (iOS no la recarga sola),
    si hay versión nueva se recarga; los datos ya están guardados y lo pendiente de la nube se sube al arrancar. */
 // APP_VER lo rellena publicar-web.sh con la misma huella que version.json: así la app sabe qué versión tiene cargada
-const APP_VER="b0f0dca641df2531";
+const APP_VER="60680ecca356a3ca";
 const appVer={cur:APP_VER.startsWith("__")?null:APP_VER,checked:0};
 async function checkUpdate(){
   if(location.protocol!=="https:"||Date.now()-appVer.checked<30000) return;
