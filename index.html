@@ -482,8 +482,48 @@ td.rshow{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);p
   .cdot{display:inline-block;vertical-align:middle}
   .cday{width:56px}.cst{width:26px;text-align:center}
   .calrow{cursor:pointer}
-  .calrow td{white-space:nowrap}.calrow td:nth-child(2){white-space:normal}
+  .calrow td{white-space:nowrap}
+  .calrow td.cnm{max-width:0;width:100%}   /* el nombre se recorta con «…» y el icono de la cuenta siempre se ve; el nombre entero, en el detalle */
   .onlym{display:inline}
+}
+/* cuentas de cobro */
+.bk{display:inline-grid;place-items:center;flex:none;width:20px;height:20px;border-radius:6px;background:var(--bk);color:var(--bkf);font:700 9.5px/1 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.02em;vertical-align:middle}
+.bk.bk3{font-size:7.5px}
+.bk.sm{width:16px;height:16px;border-radius:5px;font-size:8px}.bk.sm.bk3{font-size:6px}
+.bk.lg{width:30px;height:30px;border-radius:8px;font-size:12px}.bk.lg.bk3{font-size:9.5px}
+.accrow{display:grid;grid-template-columns:auto minmax(0,1fr) 84px 170px auto auto;gap:8px;align-items:center;padding:8px 0;border-top:.5px solid var(--line2)}
+.accrow:last-of-type{margin-bottom:12px}
+.acc4{text-align:center;font-variant-numeric:tabular-nums;letter-spacing:.08em}
+.acct{display:inline-flex;align-items:center;gap:5px;vertical-align:middle;margin-left:4px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+td.cnm{text-align:left}
+.cname{display:flex;align-items:center;gap:6px;min-width:0}
+.cname .acct{margin-left:0;flex:none}.cname .tag{flex:none}
+.cn-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.se-acc{display:flex;gap:8px;align-items:center;margin:4px 0}
+.asg{max-height:55vh;overflow:auto;margin:0 -4px;padding:0 4px}
+.asg-h{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:12px 0 4px}
+.asg-r{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:.5px solid var(--line2);cursor:pointer;font-size:15px}
+.asg-r input{width:20px;height:20px;accent-color:var(--accent);flex:none;margin:0}
+.asg-r span{flex:1}.asg-r small{display:inline-flex;gap:5px;align-items:center;color:var(--muted);font-size:12px}
+.acctm details{border-top:.5px solid var(--line2)}
+.acctm summary{display:flex;align-items:center;gap:10px;padding:9px 2px;cursor:pointer;list-style:none}
+.acctm summary::-webkit-details-marker{display:none}
+.acctm summary::after{content:"›";color:var(--muted);font-size:16px;margin-left:2px}
+.acctm details[open] summary::after{transform:rotate(90deg)}
+.am-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.am-n small{color:var(--muted);font-size:12px}
+.acctm summary b{font-variant-numeric:tabular-nums;font-weight:600}
+.am-p{font-size:12.5px;color:var(--muted);padding:0 0 6px 30px}
+.am-r{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:8px;padding:4px 2px 4px 30px;font-size:13.5px;color:var(--muted)}
+.am-r span:nth-child(2){color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.am-r span:last-child{font-variant-numeric:tabular-nums}
+.am-r.paid span:nth-child(2){color:var(--muted)}
+.am-r:last-child{padding-bottom:10px}
+@media(max-width:720px){
+  .accrow{grid-template-columns:auto minmax(0,1fr) 72px 44px;grid-template-areas:"ic al l4 del" ". bk as as"}
+  .accrow>.bk{grid-area:ic}.accrow>[data-acc=alias]{grid-area:al}.accrow>[data-acc=last4]{grid-area:l4}
+  .accrow>[data-acc=bank]{grid-area:bk}.accrow>[data-a=accassign]{grid-area:as;min-height:36px!important;white-space:nowrap}.accrow>[data-a=delacc]{grid-area:del;width:44px;min-width:0;padding:0}
+  .calrow .acct-a{display:none}   /* en el móvil solo el icono; el alias y los dígitos, en el detalle al tocar */
 }
 .se-sum{display:flex;justify-content:space-between;align-items:baseline;font-size:15px;margin-bottom:6px}
 .se-sum b{font-size:22px;font-family:ui-rounded,-apple-system,sans-serif}
@@ -565,7 +605,7 @@ function load(){
     try{ const s=JSON.parse(raw); if(s && s.cats) return migrate(s); }
     catch(e){ try{ localStorage.setItem(KEY+"-error-"+Date.now(), raw); }catch(_){} }   // si algo falla, nunca se pierde el original
   }
-  return {cats:structuredClone(DEFAULT_CATS), months:{}, incomeDefaults:[], goals:[], rules:[], families:structuredClone(DEFAULT_FAMILIES)};
+  return {cats:structuredClone(DEFAULT_CATS), months:{}, incomeDefaults:[], goals:[], rules:[], families:structuredClone(DEFAULT_FAMILIES), accounts:[]};
 }
 function save(){
   try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
@@ -655,6 +695,9 @@ function migrate(d){
   if(!Array.isArray(d.rules)) d.rules=[];
   if(!Array.isArray(d.families)) d.families=structuredClone(DEFAULT_FAMILIES);
   d.families.forEach(f=>f.id=safeId(f.id));
+  if(!Array.isArray(d.accounts)) d.accounts=[];   // cuentas de cobro
+  d.accounts.forEach(a=>{ a.id=safeId(a.id); a.alias=a.alias||""; a.last4=String(a.last4||"").replace(/\D/g,"").slice(-4); if(!a.bank) a.bank="otro"; });
+  for(const c of d.cats){ if(c.account===undefined||(c.account&&!d.accounts.some(a=>a.id===c.account))) c.account=null; }
   for(const c of d.cats){   // cada partida pertenece a un grupo (o a ninguno)
     if(c.family===undefined) c.family=ROLE_FAMILY[c.role]||null;
     if(c.family&&!d.families.some(f=>f.id===c.family)) c.family=null;
@@ -852,7 +895,7 @@ function pageMesSimple(){
     const mon=c.annual?`<small>${monthLabel(k,true).replace(".","").slice(0,3)}</small>`:"";
     return `<div class="frow ${done?"done":""}">
       <span class="dday">${c.day||"–"}${mon}</span>
-      <button class="fname" data-a="sedit" data-id="${c.id}">${esc(c.name)}${c.annual?`<small>${c.period==="quarter"?"Trimestral":"Anual"}</small>`:""}${done&&Math.abs(diff)>0.004?`<small class="${diff>0?"neg":"pos"}">${diff>0?"+":"−"}${eur(Math.abs(diff))} sobre lo previsto</small>`:""}</button>
+      <button class="fname" data-a="sedit" data-id="${c.id}">${esc(c.name)}${acctOf(c)?` ${bankIcon(acctOf(c),"sm")}`:""}${c.annual?`<small>${c.period==="quarter"?"Trimestral":"Anual"}</small>`:""}${done&&Math.abs(diff)>0.004?`<small class="${diff>0?"neg":"pos"}">${diff>0?"+":"−"}${eur(Math.abs(diff))} sobre lo previsto</small>`:""}</button>
       <button class="famt" data-a="sedit" data-id="${c.id}">${eur(done?sp:exp)}</button>
       <button class="chk ${done?"on":""}" data-a="smark" data-id="${c.id}" aria-label="${done?"Desmarcar":"Marcar como cobrado"}">${done?"✓":""}</button></div>`;
   };
@@ -889,7 +932,7 @@ function pageMesSimple(){
     ${ui.showProv?P.prov.slice().sort((a,b)=>(nextDue(a,k)||"9").localeCompare(nextDue(b,k)||"9")).map(c=>{ const n=nextDue(c,k);
       return `<div class="prow"><span>${esc(c.name)}</span><span class="muted">${n?monthLabel(n,true).replace(".","").slice(0,3)+" · ":""}${eur(c.budget)}</span></div>`; }).join("")
       +`<div class="hint">Cada mes se reserva su parte; aparecen en «Por cobrar» el mes en que se cobran.</div>`:""}</div>`:"";
-  return `<div class="msimple">${monthBar(mesToggle("simple"))}${welcomeHtml()}${closeBanner}${hero}${fixedCard}${varCard}${saveCard}${provCard}
+  return `<div class="msimple">${monthBar(mesToggle("simple"))}${welcomeHtml()}${closeBanner}${hero}${acctMonthHtml(k)}${fixedCard}${varCard}${saveCard}${provCard}
     <div class="fabwrap"><button class="btn primary fab" data-a="sadd" aria-label="Apuntar gasto">＋ Gasto</button></div></div>`;
 }
 /* --- aviso inferior con «Deshacer» --- */
@@ -1033,6 +1076,7 @@ function pageDatos(){
       <table><tbody>${inc||`<tr><td class="muted" colspan="3">Añade nóminas, pensiones, ayudas, alquileres, ingresos extra…</td></tr>`}</tbody></table>
       <button class="btn" style="margin-top:8px" data-a="addinc">+ Añadir ingreso</button>
       <div class="hint">Puedes escribir sumas, p. ej. <b>1200+300</b>. Usa coma para decimales. Si cambias los ingresos del mes en curso o de un mes futuro, se aplicarán también a los meses siguientes; los meses pasados no se tocan.</div></div>
+    ${acctMonthHtml(ui.month)}
     ${calendarHtml(ui.month)}
     ${groups}
     <div class="hint" style="margin:-8px 0 16px">Las partidas con movimientos (pestaña «Movimientos») suman su importe automáticamente. Los pagos trimestrales y anuales figuran en «Presupuesto» por su parte mensual y en «Real» solo cuando los registras. Si cambias un presupuesto del mes en curso o de un mes futuro, se usará también como valor por defecto para los meses siguientes. Los meses pasados no se tocan.</div>
@@ -1050,6 +1094,85 @@ function pageDatos(){
   <aside class="side"><div class="card" id="summary"></div></aside></div>`;
 }
 /* Cobros del mes ordenados por día: solo las partidas con día indicado (las periódicas, solo en su mes de cobro) */
+/* ---------- Cuentas de cobro ----------
+   S.accounts = [{id, alias, last4, bank}]; cada partida puede tener c.account (id de la cuenta donde se carga el recibo).
+   Sirve para saber, a primeros de mes, cuánto pasar a cada cuenta para cubrir los recibos domiciliados.
+   El icono es una insignia de color con unas letras para reconocer el banco, no su logo. */
+const BANKS=[
+  ["santander","Santander","S","#EC0000"],["bbva","BBVA","BB","#004481"],["caixabank","CaixaBank","CX","#007EAE"],
+  ["imagin","imagin","im","#00A99D"],["sabadell","Sabadell","BS","#006DFF"],["ing","ING","ING","#FF6200"],
+  ["bankinter","Bankinter","BK","#F37021"],["unicaja","Unicaja","U","#009A44"],["openbank","Openbank","OB","#E3001B"],
+  ["abanca","Abanca","A","#0068B4"],["kutxabank","Kutxabank","K","#C8102E"],["ibercaja","Ibercaja","IB","#003DA5"],
+  ["cajamar","Cajamar","CM","#00965E"],["cajarural","Caja Rural","CR","#00843D"],["laboral","Laboral Kutxa","LK","#007A33"],
+  ["cajasur","Cajasur","CS","#00A19A"],["evo","EVO Banco","EVO","#D0021B"],["myinvestor","MyInvestor","MI","#2B2E83"],
+  ["mediolanum","Mediolanum","BM","#1F4E9A"],["deutsche","Deutsche Bank","DB","#0018A8"],["revolut","Revolut","R","#191C1F"],
+  ["n26","N26","N26","#36A18B"],["traderepublic","Trade Republic","TR","#111111"],["wise","Wise","W","#9FE870","#163300"],
+  ["bunq","bunq","b","#2FA9E0"],["otro","Otro banco","","#8E8E93"]
+].map(([id,name,ab,bg,fg])=>({id,name,ab,bg,fg:fg||"#fff"}));
+const bankOf=a=>BANKS.find(b=>b.id===(a&&a.bank))||BANKS[BANKS.length-1];
+const acctOf=c=>c&&c.account?S.accounts.find(a=>a.id===c.account)||null:null;
+const acctName=a=>(a.alias||"").trim()||bankOf(a).name;
+const acctLabel=a=>acctName(a)+(a.last4?` ••${a.last4}`:"");
+function bankIcon(a,cls=""){
+  const b=bankOf(a), ab=b.ab||((a.alias||"?").trim().split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase()||"?");
+  return `<span class="bk ${cls} ${ab.length>2?"bk3":""}" style="--bk:${b.bg};--bkf:${b.fg}" title="${esc(b.name)}" aria-hidden="true">${esc(ab)}</span>`;
+}
+function acctBadge(c){ const a=acctOf(c); return a?`<span class="acct" title="${esc(acctLabel(a))}">${bankIcon(a)}<span class="acct-a">${esc(acctName(a))}</span></span>`:""; }
+function accountsCard(){
+  const rows=S.accounts.map(a=>{ const n=S.cats.filter(c=>c.account===a.id).length;
+    return `<div class="accrow" data-acc-id="${a.id}">${bankIcon(a,"lg")}
+      <input class="txt" data-acc="alias" data-id="${a.id}" value="${esc(a.alias)}" placeholder="Alias (p. ej. Común)" aria-label="Alias de la cuenta">
+      <input class="txt acc4" data-acc="last4" data-id="${a.id}" value="${esc(a.last4)}" placeholder="1234" inputmode="numeric" aria-label="Últimos 4 dígitos">
+      <select class="sm" data-acc="bank" data-id="${a.id}" aria-label="Banco">${BANKS.map(b=>`<option value="${b.id}" ${b.id===a.bank?"selected":""}>${esc(b.name)}</option>`).join("")}</select>
+      <button class="btn sm" data-a="accassign" data-id="${a.id}">${n} partida${n!==1?"s":""} ›</button>
+      <button class="btn icon danger" data-a="delacc" data-id="${a.id}" aria-label="Eliminar cuenta">✕</button></div>`; }).join("");
+  return `<div class="card" id="acccard"><h2>Cuentas de cobro</h2>
+    <p class="muted">Las cuentas donde se cargan los recibos domiciliados. Asigna a cada partida su cuenta (aquí con «partidas ›» o en sus Opciones) y en «Mes» verás cuánto pasar a cada una a primeros de mes.</p>
+    ${rows||`<div class="muted" style="padding:6px 0 12px">Todavía no hay cuentas.</div>`}
+    <button class="btn" data-a="addacc">+ Nueva cuenta</button>
+    <div class="hint">Solo se guardan los 4 últimos dígitos. El icono es una insignia de color para reconocer el banco, no su logo.</div></div>`;
+}
+function sheetAssign(id){   // marcar de una vez qué partidas se cobran en una cuenta
+  const a=S.accounts.find(x=>x.id===id); if(!a) return;
+  const groups=[...S.families.map(f=>[f.name,S.cats.filter(c=>c.family===f.id)]),["Sin categoría",S.cats.filter(c=>!c.family)]].filter(g=>g[1].length);
+  sheet(`<h3>${bankIcon(a)} Partidas de ${esc(acctLabel(a))}</h3>
+    <p class="muted" style="margin:0 0 8px">Marca las que se cobran en esta cuenta. Si una ya tenía otra cuenta, pasa a esta.</p>
+    <div class="asg">${groups.map(([n,cs])=>`<div class="asg-h">${esc(n)}</div>${cs.map(c=>{ const o=c.account&&c.account!==id?acctOf(c):null;
+      return `<label class="asg-r"><input type="checkbox" value="${c.id}" ${c.account===id?"checked":""}><span>${esc(c.name)}</span>${o?`<small>${bankIcon(o)} ${esc(acctName(o))}</small>`:""}</label>`; }).join("")}`).join("")}</div>
+    <div class="toolbar" style="margin:14px 0 0"><button class="btn primary" data-k="ok">Guardar</button><button class="btn" data-k="no">Cancelar</button></div>`,d=>{
+    d.addEventListener("click",e=>{ const b=e.target.closest("[data-k]"); if(!b) return;
+      if(b.dataset.k==="ok"){ const on=new Set([...d.querySelectorAll(".asg input:checked")].map(x=>x.value));
+        S.cats.forEach(c=>{ if(on.has(c.id)) c.account=id; else if(c.account===id) c.account=null; }); save(); }
+      d.close(); render(); });
+  });
+}
+function acctMonthHtml(k){   // «Pasar a cada cuenta»: recibos previstos este mes en cada cuenta
+  if(!S.accounts.length) return "";
+  const m=getM(k), mon=monthLabel(k).split(" ")[0];
+  const exp=c=>c.annual?(dueIn(c,k)?c.budget:0):budgetOf(m,c);   // anuales/trimestrales: el cobro entero, solo el mes en que toca
+  const by=S.accounts.map(a=>{
+    const items=S.cats.filter(c=>c.account===a.id).map(c=>({c,v:exp(c),paid:spent(m,c)>0})).filter(x=>x.v>0).sort((x,y)=>(x.c.day||99)-(y.c.day||99));
+    return {a,items,tot:sum(items.map(x=>x.v)),pend:sum(items.filter(x=>!x.paid).map(x=>x.v))};
+  }).filter(x=>x.items.length);
+  const sinCuenta=S.cats.filter(c=>!c.account&&c.group!=="save"&&c.fixed&&exp(c)>0).length;
+  const fix=sinCuenta?`<div class="hint">${sinCuenta} gasto${sinCuenta>1?"s":""} fijo${sinCuenta>1?"s":""} sin cuenta de cobro. <button class="linkbtn" data-a="goto-cuentas">Asignar</button></div>`:"";
+  if(!by.length) return `<div class="card slist"><h3 class="shead">Pasar a cada cuenta</h3><div class="hint">Asigna su cuenta de cobro a las partidas domiciliadas y aquí verás cuánto pasar a cada cuenta. <button class="linkbtn" data-a="goto-cuentas">Ir a Cuentas de cobro</button></div></div>`;
+  return `<div class="card slist acctm"><h3 class="shead">Pasar a cada cuenta · ${mon} <span>${eur(sum(by.map(x=>x.tot)))}</span></h3>
+    ${by.map(({a,items,tot,pend})=>`<details><summary>${bankIcon(a)}<span class="am-n">${esc(acctName(a))}${a.last4?` <small>••${esc(a.last4)}</small>`:""}</span><b>${eur(tot)}</b></summary>
+      ${pend<tot-0.004?`<div class="am-p">Ya cobrado ${eur(tot-pend)} · quedan ${eur(pend)}</div>`:""}
+      ${items.map(x=>`<div class="am-r ${x.paid?"paid":""}"><span>${x.c.day?`Día ${x.c.day}`:"—"}</span><span>${esc(x.c.name)}</span><span>${x.paid?"✓ ":""}${eur(x.v)}</span></div>`).join("")}</details>`).join("")}
+    ${fix}</div>`;
+}
+document.addEventListener("input",e=>{   // editar alias, 4 últimos dígitos o banco de una cuenta (sin redibujar, para no perder el cursor)
+  const f=e.target.dataset&&e.target.dataset.acc; if(!f) return;
+  const a=S.accounts.find(x=>x.id===e.target.dataset.id); if(!a) return;
+  if(f==="last4"){ const v=e.target.value.replace(/\D/g,"").slice(-4); if(v!==e.target.value) e.target.value=v; a.last4=v; }
+  else if(f==="alias") a.alias=e.target.value;
+  else if(f==="bank") a.bank=e.target.value;
+  save();
+  const ic=e.target.closest(".accrow")&&e.target.closest(".accrow").querySelector(".bk"); if(ic) ic.outerHTML=bankIcon(a,"lg");
+});
+
 function calendarHtml(k){
   const m=getM(k), now=new Date(), cur=k===curMonth();
   const items=sortByDay(S.cats.filter(c=>c.group!=="save"&&c.day&&(!c.annual||dueIn(c,k))));
@@ -1060,7 +1183,7 @@ function calendarHtml(k){
       const done=spent(m,c)>0, late=cur&&!done&&c.day<now.getDate();
       // en el móvil el estado es un puntito (rojo = sin registrar, verde = registrado, gris = pendiente) y al tocar la fila sale el detalle
       const st=done?["pos","✓ registrado"]:late?["neg","sin registrar"]:["muted","pendiente"];
-      return `<tr class="calrow" data-a="calinfo" data-id="${c.id}"><td class="cday"><b>Día ${c.day}</b></td><td style="text-align:left">${esc(c.name)}${c.annual?` <span class="tag">${c.period==="quarter"?"trimestral":"anual"}</span>`:""}</td>
+      return `<tr class="calrow" data-a="calinfo" data-id="${c.id}"><td class="cday"><b>Día ${c.day}</b></td><td class="cnm"><div class="cname"><span class="cn-t">${esc(c.name)}</span>${c.annual?`<span class="tag">${c.period==="quarter"?"trimestral":"anual"}</span>`:""}${acctBadge(c)}</div></td>
       <td>${eur(amt(c))}</td><td class="cst"><span class="${st[0]} cst-txt">${st[1]}</span><i class="cdot ${st[0]}" role="img" aria-label="${st[1]}"></i></td></tr>`; }).join("")}</tbody></table>
     <div class="hint">Solo aparecen los gastos con día de cobro indicado en Ajustes. Los trimestrales y anuales, únicamente en el mes en que se cobran.<span class="onlym"> Toca una fila para ver su detalle.</span></div></div>`;
 }
@@ -1071,6 +1194,7 @@ function calInfo(id){   // popup con el detalle de un cobro del calendario (solo
   const msg=done?`<b class="pos">✓ Registrado</b> · ${eur(sp)}`:late?`<b class="neg">Sin registrar</b> · tenía que cobrarse el día ${c.day}`:`<b>Pendiente</b> · se cobra el día ${c.day}`;
   sheet(`<h3>${esc(c.name)}</h3>
     <div class="se-sum"><span>Día ${c.day}${c.annual?` · ${c.period==="quarter"?"trimestral":"anual"}`:""}</span><b>${eur(exp)}</b></div>
+    ${acctOf(c)?`<div class="se-acc">${bankIcon(acctOf(c))}<span>Se carga en <b>${esc(acctLabel(acctOf(c)))}</b></span></div>`:""}
     <p style="margin:6px 0 14px">${msg}</p>
     <div class="toolbar" style="margin:0">${done?"":`<button class="btn primary" data-k="add">＋ Apuntar cobro</button>`}<button class="btn" data-k="no">Cerrar</button></div>`,d=>{
     d.addEventListener("click",e=>{ const b=e.target.closest("[data-k]"); if(!b) return;
@@ -1695,6 +1819,7 @@ function catChips(c){
   if(c.annual) out.push(`<span class="chip acc">${c.period==="quarter"?"Trimestral":"Anual"}</span>`);
   const when=[c.day?`día ${c.day}`:"",c.annual&&c.chargeMonth?mshort(c.chargeMonth):""].filter(Boolean).join(" · ");
   if(when) out.push(`<span class="chip">📅 ${when}</span>`);
+  const a=acctOf(c); if(a) out.push(`<span class="chip">${bankIcon(a,"sm")} ${esc(acctName(a))}</span>`);
   return out.join("");
 }
 function refreshCard(c){   // actualiza las etiquetas sin redibujar (así no se pierde el cursor)
@@ -1722,6 +1847,7 @@ function catCard(c,i){
         <label class="f">Tipo<select class="sm" data-s="group" data-id="${c.id}">${Object.entries(GROUPS).map(([g,l])=>`<option value="${g}" ${g===c.group?"selected":""}>${l}</option>`).join("")}</select></label>
         <label class="f ${sv?"off":""}">¿Fijo o variable?<select class="sm" data-s="fixed" data-id="${c.id}" ${sv?"disabled":""}><option value="1" ${c.fixed?"selected":""}>Fijo (cada mes)</option><option value="0" ${c.fixed?"":"selected"}>Variable (cambia)</option></select></label>
         <label class="f ${sv?"off":""}">Periodicidad<select class="sm" data-s="period" data-id="${c.id}" ${sv?"disabled":""}><option value="month" ${c.period==="month"?"selected":""}>Mensual</option><option value="quarter" ${c.period==="quarter"?"selected":""}>Trimestral (÷3)</option><option value="year" ${c.period==="year"?"selected":""}>Anual (÷12)</option></select></label>
+        <label class="f">Cuenta de cobro<select class="sm" data-s="account" data-id="${c.id}"><option value="">Sin domiciliar</option>${S.accounts.map(a=>`<option value="${a.id}" ${a.id===c.account?"selected":""}>${esc(acctLabel(a))}</option>`).join("")}</select><span class="fhint">${S.accounts.length?"Cuenta donde se carga el recibo":"Añade tus cuentas en «Cuentas de cobro», arriba"}</span></label>
         <label class="f">Día de cobro<input class="txt" inputmode="numeric" maxlength="2" data-s="day" data-id="${c.id}" value="${c.day||""}" placeholder="Sin fecha"><span class="fhint">Vacío = no se muestra fecha</span></label>
         <label class="f ${c.annual?"":"off"}">Mes de cobro<select class="sm" data-s="chargeMonth" data-id="${c.id}" ${c.annual?"":"disabled"}>${monthOptsFull(c.chargeMonth)}</select><span class="fhint">${c.period==="quarter"?"Mes del primer cobro del año; se repite cada 3 meses":c.annual?"Mes del año en que se cobra":"Solo para trimestrales y anuales"}</span></label>
       </div>
@@ -1774,7 +1900,7 @@ function pageAjustes(){
   return seg+(t==="general"?ajGeneral():ajPresupuesto());
 }
 function ajPresupuesto(){
-  return `<div class="card"><h2>Categorías y presupuesto</h2>
+  return `${accountsCard()}<div class="card"><h2>Categorías y presupuesto</h2>
     <p class="muted">Las <b>categorías</b> (Vivienda, Seguros, Préstamos…) agrupan <b>partidas</b> (Hipoteca, Luz, Netflix…). Cada tarjeta es una partida: aquí cambias su <b>nombre</b> y su <b>importe por defecto</b>; con <b>Opciones</b> accedes a su categoría, tipo, periodicidad, día de cobro, orden o a eliminarla. Para reordenar, arrastra el icono ⠿.</p>
     <div class="toolbar" style="margin:0 0 12px"><span class="seg" role="group" aria-label="Vista de las partidas"><button class="${ui.catView==="list"?"":"on"}" data-a="catview" data-v="groups">Por categorías</button><button class="${ui.catView==="list"?"on":""}" data-a="catview" data-v="list">Lista simple</button></span><button class="btn" data-a="addfam">+ Nueva categoría</button></div>
     <div class="catlist">${catListHtml()}</div>
@@ -1831,10 +1957,12 @@ document.addEventListener("input",e=>{
   else if(f==="period"){ c.period=v; c.annual=v!=="month"; }
   else if(f==="day"){ const n=parseInt(v,10); c.day=n>=1&&n<=31?n:null; }
   else if(f==="chargeMonth") c.chargeMonth=+v||null;
+  else if(f==="account") c.account=v||null;
   else c[f]=v;
   if(f==="group"&&v==="save"){ c.period="month"; c.annual=false; c.fixed=false; c.chargeMonth=null; }
   save();
   if(f==="group"||f==="period"){ render(); const nx=document.querySelector(`[data-s="${f}"][data-id="${c.id}"]`); if(nx) nx.focus(); }   // cambia qué opciones están activas
+  else if(f==="account"){ refreshCard(c); const ac=document.getElementById("acccard"); if(ac) ac.outerHTML=accountsCard(); }   // etiquetas y recuento de partidas
   else if(f==="fixed"||f==="day"||f==="chargeMonth") refreshCard(c);                                                                      // solo las etiquetas resumen
 });
 /* Reordenar partidas: botones ▲▼ y arrastrar el icono ⠿ */
@@ -1952,10 +2080,10 @@ function demo(){
   save(); ui.page="panel"; render();
 }
 function csv(){
-  const head=["Mes","Tipo","Concepto","Categoría","Clase","Fijo/Variable","Presupuesto","Importe"], L=[head];
+  const head=["Mes","Tipo","Concepto","Categoría","Clase","Fijo/Variable","Cuenta","Presupuesto","Importe"], L=[head];
   Object.keys(S.months).sort().forEach(k=>{ const m=S.months[k];
-    incomeOf(m).forEach(i=>L.push([k,"Ingreso",i.name,"","","","",i.amount||0]));
-    S.cats.forEach(c=>{ const v=costOf(m,c,k); if(v||budgetOf(m,c)) L.push([k,c.group==="save"?"Ahorro":"Gasto",c.name+(c.annual?` (${c.period==="quarter"?"trimestral":"anual"}; el presupuesto es la parte mensual)`:""),famName(c.family||null),GROUPS[c.group],c.group==="save"?"":c.fixed?"Fijo":"Variable",budgetOf(m,c),v]); }); });
+    incomeOf(m).forEach(i=>L.push([k,"Ingreso",i.name,"","","","","",i.amount||0]));
+    S.cats.forEach(c=>{ const v=costOf(m,c,k); if(v||budgetOf(m,c)) L.push([k,c.group==="save"?"Ahorro":"Gasto",c.name+(c.annual?` (${c.period==="quarter"?"trimestral":"anual"}; el presupuesto es la parte mensual)`:""),famName(c.family||null),GROUPS[c.group],c.group==="save"?"":c.fixed?"Fijo":"Variable",acctOf(c)?acctLabel(acctOf(c)):"",budgetOf(m,c),v]); }); });
   // importes con coma decimal para que Excel/Numbers en español los reconozcan como números
   return L.map(r=>r.map(x=>`"${String(typeof x==="number"?String(x).replace(".",","):x).replace(/"/g,'""')}"`).join(";")).join("\n");
 }
@@ -2001,6 +2129,12 @@ document.addEventListener("click",e=>{
   else if(a==="cloudpaste") cloudPasteLink();
   else if(a==="gosum"){ const s=document.getElementById("summary"); if(s) s.scrollIntoView({behavior:"smooth",block:"start"}); }
   else if(a==="ajtab"){ ui.ajTab=b.dataset.v; try{ localStorage.setItem("eh-ajtab",ui.ajTab); }catch(_){} render(); window.scrollTo(0,0); }
+  else if(a==="addacc"){ const na={id:uid(),alias:"",last4:"",bank:"otro"}; S.accounts.push(na); save(); render(); const i=document.querySelector(`[data-acc=alias][data-id="${na.id}"]`); if(i) i.focus(); }
+  else if(a==="delacc"){ const ac=S.accounts.find(x=>x.id===id); if(!ac) return; const n=S.cats.filter(c=>c.account===id).length;
+    if(!confirm(`¿Eliminar la cuenta «${acctLabel(ac)}»?${n?` Sus ${n} partidas quedarán sin cuenta de cobro (no se borran).`:""}`)) return;
+    S.cats.forEach(c=>{ if(c.account===id) c.account=null; }); S.accounts=S.accounts.filter(x=>x.id!==id); save(); render(); }
+  else if(a==="accassign") sheetAssign(id);
+  else if(a==="goto-cuentas"){ ui.ajTab="presupuesto"; try{ localStorage.setItem("eh-ajtab","presupuesto"); }catch(_){} go("ajustes"); const c=document.getElementById("acccard"); if(c) c.scrollIntoView({block:"start"}); }
   else if(a==="goto-ajustes"){ ui.ajTab="general"; go("ajustes"); const c=document.getElementById("cloudcard"); if(c) c.scrollIntoView({block:"start"}); }
   else if(a==="clouddisconnect") cloudDisconnect();
   else if(a==="panelmode"){ ui.panelMode=b.dataset.v==="budget"?"budget":"real"; render(); }
@@ -2053,7 +2187,7 @@ document.addEventListener("keydown",e=>{
     }
   }
   if(!next){   // fin de la tabla: siguiente campo del mismo tipo (p. ej. primera fila «Real» del siguiente grupo)
-    const kind=x=>x.dataset.k||x.dataset.s, all=[...document.querySelectorAll("#app input.num:not([readonly]),#app input.txt")].filter(x=>kind(x)===kind(t)&&x.offsetParent!==null);   // solo campos visibles (los paneles cerrados no cuentan)
+    const kind=x=>x.dataset.k||x.dataset.s||x.dataset.acc, all=[...document.querySelectorAll("#app input.num:not([readonly]),#app input.txt")].filter(x=>kind(x)===kind(t)&&x.offsetParent!==null);   // solo campos visibles (los paneles cerrados no cuentan)
     next=all[all.indexOf(t)+dir]||null;
   }
   if(next){ next.focus(); try{ next.select(); }catch(_){} } else t.blur();   // (select() no aplica a campos de fecha)
@@ -2430,7 +2564,7 @@ let lastTap=0; document.addEventListener("touchend",e=>{ const n=Date.now(); if(
 /* Actualización automática: la web publicada incluye version.json. Al volver a la app (iOS no la recarga sola),
    si hay versión nueva se recarga; los datos ya están guardados y lo pendiente de la nube se sube al arrancar. */
 // APP_VER lo rellena publicar-web.sh con la misma huella que version.json: así la app sabe qué versión tiene cargada
-const APP_VER="90b6c548898d3802";
+const APP_VER="d9d4e5a7eab5fe7d";
 const appVer={cur:APP_VER.startsWith("__")?null:APP_VER,checked:0};
 async function checkUpdate(){
   if(location.protocol!=="https:"||Date.now()-appVer.checked<30000) return;
